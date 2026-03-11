@@ -1,0 +1,235 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  CASE_WORKER
+  FIELD_OFFICER
+  DATA_ANALYST
+}
+
+enum DisabilityStatus {
+  NONE
+  PHYSICAL
+  MENTAL
+  VISUAL
+  HEARING
+}
+
+enum HousingStatus {
+  OWNED
+  RENTED
+  DISPLACED
+  SHELTER
+  STREET
+}
+
+enum Priority {
+  HIGH
+  MEDIUM
+  LOW
+}
+
+enum CaseType {
+  FOOD
+  MEDICAL
+  SHELTER
+  LEGAL
+  PSYCHOSOCIAL
+  OTHER
+}
+
+enum CaseStatus {
+  OPEN
+  PENDING
+  IN_REVIEW
+  CLOSED
+}
+
+enum CasePriority {
+  URGENT
+  HIGH
+  MEDIUM
+  LOW
+}
+
+enum AidType {
+  CASH
+  FOOD_BASKET
+  MEDICAL_KIT
+  SHELTER_KIT
+  HYGIENE_KIT
+  OTHER
+}
+
+enum AidCycle {
+  MONTHLY
+  QUARTERLY
+  ONE_TIME
+  EMERGENCY
+}
+
+enum AidStatus {
+  SCHEDULED
+  DISTRIBUTED
+  CANCELLED
+}
+
+enum AuditAction {
+  CREATE
+  UPDATE
+  DELETE
+  LOGIN
+  LOGOUT
+}
+
+model User {
+  id                String       @id @default(uuid())
+  fullName          String       @map("full_name")
+  email             String       @unique
+  passwordHash      String       @map("password_hash")
+  role              Role         @default(FIELD_OFFICER)
+  organization      String
+  isActive          Boolean      @default(true) @map("is_active")
+  isDemo            Boolean      @default(false) @map("is_demo")
+  createdAt         DateTime     @default(now()) @map("created_at")
+  updatedAt         DateTime     @updatedAt @map("updated_at")
+
+  registeredBeneficiaries Beneficiary[]   @relation("RegisteredBy")
+  uploadedDocuments       Document[]      @relation("UploadedBy")
+  assignedCases           Case[]          @relation("AssignedTo")
+  writtenNotes            CaseNote[]      @relation("WrittenBy")
+  distributedAid          AidDistribution[] @relation("DistributedBy")
+  auditLogs               AuditLog[]
+
+  @@map("users")
+}
+
+model Beneficiary {
+  id                    String           @id @default(uuid())
+  caseNumber            String           @unique @map("case_number") // BEN-YYYY-XXXXX
+  fullName              String           @map("full_name")
+  dateOfBirth           DateTime         @map("date_of_birth")
+  gender                String
+  nationality           String
+  phone                 String
+  email                 String?
+  householdSize         Int              @map("household_size")
+  monthlyIncomeUsd      Decimal          @map("monthly_income_usd") @db.Decimal(10, 2)
+  disabilityStatus      DisabilityStatus @default(NONE) @map("disability_status")
+  housingStatus         HousingStatus    @map("housing_status")
+  displacementStatus    Boolean          @default(false) @map("displacement_status")
+  displacementDate      DateTime?        @map("displacement_date")
+  region                String
+  city                  String
+  address               String
+  vulnerabilityScore    Int              @default(0) @map("vulnerability_score")
+  priority              Priority         @default(LOW)
+  registeredById        String           @map("registered_by_id")
+  createdAt             DateTime         @default(now()) @map("created_at")
+  updatedAt             DateTime         @updatedAt @map("updated_at")
+  deletedAt             DateTime?        @map("deleted_at")
+
+  registeredBy          User             @relation("RegisteredBy", fields: [registeredById], references: [id])
+  documents             Document[]
+  cases                 Case[]
+  aidDistributions      AidDistribution[]
+
+  @@map("beneficiaries")
+}
+
+model Document {
+  id               String       @id @default(uuid())
+  beneficiaryId    String       @map("beneficiary_id")
+  fileName         String       @map("file_name")
+  fileUrl          String       @map("file_url")
+  docType          String       @map("doc_type") // ENUM: id_card | proof_of_address | medical | other
+  uploadedById     String       @map("uploaded_by_id")
+  uploadedAt       DateTime     @default(now()) @map("uploaded_at")
+
+  beneficiary      Beneficiary  @relation(fields: [beneficiaryId], references: [id])
+  uploadedBy       User         @relation("UploadedBy", fields: [uploadedById], references: [id])
+
+  @@map("documents")
+}
+
+model Case {
+  id               String       @id @default(uuid())
+  caseNumber       String       @unique @map("case_number") // CASE-YYYY-XXXXX
+  beneficiaryId    String       @map("beneficiary_id")
+  assignedToId     String       @map("assigned_to_id")
+  type             CaseType
+  status           CaseStatus   @default(OPEN)
+  priority         CasePriority @default(MEDIUM)
+  description      String       @db.Text
+  createdAt        DateTime     @default(now()) @map("created_at")
+  updatedAt        DateTime     @updatedAt @map("updated_at")
+  closedAt         DateTime?    @map("closed_at")
+
+  beneficiary      Beneficiary  @relation(fields: [beneficiaryId], references: [id])
+  assignedTo       User         @relation("AssignedTo", fields: [assignedToId], references: [id])
+  notes            CaseNote[]
+  aidDistributions AidDistribution[]
+
+  @@map("cases")
+}
+
+model CaseNote {
+  id               String       @id @default(uuid())
+  caseId           String       @map("case_id")
+  writtenById      String       @map("written_by_id")
+  content          String       @db.Text
+  isPrivate        Boolean      @default(false) @map("is_private")
+  createdAt        DateTime     @default(now()) @map("created_at")
+
+  case             Case         @relation(fields: [caseId], references: [id])
+  writtenBy        User         @relation("WrittenBy", fields: [writtenById], references: [id])
+
+  @@map("case_notes")
+}
+
+model AidDistribution {
+  id                 String       @id @default(uuid())
+  distributionNumber String       @unique @map("distribution_number") // AID-YYYY-XXXXX
+  beneficiaryId      String       @map("beneficiary_id")
+  caseId             String?      @map("case_id")
+  aidType            AidType      @map("aid_type")
+  amountUsd          Decimal?     @map("amount_usd") @db.Decimal(10, 2)
+  quantity           Int
+  distributionDate   DateTime     @map("distribution_date")
+  cycle              AidCycle
+  distributedById    String       @map("distributed_by_id")
+  notes              String?      @db.Text
+  status             AidStatus    @default(SCHEDULED)
+  createdAt          DateTime     @default(now()) @map("created_at")
+  updatedAt          DateTime     @updatedAt @map("updated_at")
+
+  beneficiary        Beneficiary  @relation(fields: [beneficiaryId], references: [id])
+  case               Case?        @relation(fields: [caseId], references: [id])
+  distributedBy      User         @relation("DistributedBy", fields: [distributedById], references: [id])
+
+  @@unique([beneficiaryId, aidType, cycle, distributionDate])
+  @@map("aid_distributions")
+}
+
+model AuditLog {
+  id               String       @id @default(uuid())
+  userId           String       @map("user_id")
+  action           AuditAction
+  tableName        String       @map("table_name")
+  recordId         String       @map("record_id")
+  oldValues        Json?        @map("old_values")
+  newValues        Json?        @map("new_values")
+  ipAddress        String?      @map("ip_address")
+  timestamp        DateTime     @default(now())
+
+  user             User         @relation(fields: [userId], references: [id])
+
+  @@map("audit_logs")
+}
